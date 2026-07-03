@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S1 英文作文視覺批改助手 (SiliconFlow 版)</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; line-height: 1.8; }
+        .container { border: 2px dashed #ccc; padding: 20px; text-align: center; border-radius: 10px; margin-bottom: 20px; }
+        #preview { max-width: 100%; margin-top: 15px; display: none; border-radius: 5px; }
+        .api-key-box { background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #2196f3; }
+        input[type="password"] { width: 80%; padding: 10px; margin-top: 10px; border: 1px solid #ccc; border-radius: 4px; }
+        
+        button { background-color: #2196f3; color: white; padding: 12px 24px; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; margin-top: 15px; font-weight: bold; }
+        button:hover { background-color: #1976d2; }
+
+        .result-box { background-color: #f9f9f9; padding: 20px; border-left: 4px solid #2196f3; min-height: 100px; font-size: 18px; margin-bottom: 20px; white-space: pre-wrap; display: none; }
+        
+        /* 批改標籤樣式 */
+        del.grammar { color: #d32f2f; text-decoration: line-through; background-color: #ffebee; padding: 0 4px; border-radius: 3px; }
+        ins.grammar { color: #2e7d32; text-decoration: none; font-weight: bold; background-color: #e8f5e9; padding: 0 4px; border-radius: 3px; }
+        ins.vocab { color: #1976d2; text-decoration: underline dashed #1976d2; font-weight: bold; padding: 0 4px; }
+        span.logic { background-color: #fff59d; border-bottom: 2px solid #fbc02d; cursor: help; padding: 2px 4px; border-radius: 3px; }
+        ins.logic-fix { color: #e65100; text-decoration: none; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>📝 S1 英文作文「視覺」批改助手</h1>
+    
+    <div class="api-key-box">
+        <label for="apiKey">🔑 請輸入你的 SiliconFlow API Key (免翻牆，支援澳門)：</label><br>
+        <input type="password" id="apiKey" placeholder="sk-...">
+    </div>
+
+    <div class="container">
+        <h3>上傳手寫作文照片</h3>
+        <input type="file" id="imageInput" accept="image/*">
+        <br>
+        <img id="preview" alt="作文預覽圖">
+        <br>
+        <button id="realAiBtn">👁️ 讓 AI 直接看照片並批改</button>
+    </div>
+
+    <div class="result-box" id="aiResultBox">
+        <h3>🧠 AI 辨識與批改結果：</h3>
+        <p id="aiFeedbackText"></p>
+    </div>
+
+    <script>
+        const imageInput = document.getElementById('imageInput');
+        const preview = document.getElementById('preview');
+        const realAiBtn = document.getElementById('realAiBtn');
+        const aiResultBox = document.getElementById('aiResultBox');
+        const aiFeedbackText = document.getElementById('aiFeedbackText');
+        const apiKeyInput = document.getElementById('apiKey');
+
+        let base64ImageString = "";
+
+        // 圖片轉 Base64 
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        imageInput.addEventListener('change', async function() {
+            const file = this.files[0];
+            if (file) {
+                preview.src = URL.createObjectURL(file);
+                preview.style.display = 'block'; 
+                base64ImageString = await fileToBase64(file);
+            }
+        });
+
+        realAiBtn.addEventListener('click', async function() {
+            const apiKey = apiKeyInput.value.trim();
+            if (!apiKey) {
+                alert("請先在最上方輸入你的 API Key！");
+                return;
+            }
+            if (!base64ImageString) {
+                alert("請先上傳一張作文照片！");
+                return;
+            }
+
+            aiResultBox.style.display = 'block';
+            aiFeedbackText.innerHTML = "👁️ AI 老師正在努力辨識手寫字並設計填空題，這需要一點時間，請稍候...";
+
+            const systemPrompt = `
+                你是專門指導 Junior One (S1) 學生的英文老師。請將教學難度拉回基礎 (back to basics)。
+                你現在會收到一張學生手寫作文的照片。請先辨識圖片中的文字，然後直接進行批改。
+                
+                批改重點放在基礎文法，特別是時態的正確使用 (mixed tenses) 以及地方與時間介系詞 (in, on, at)。
+                
+                請嚴格按照以下格式回傳（勿加 Markdown 或 html 標記符號）：
+                
+                【學生原文辨識】
+                （先印出你看到的原句，讓我知道你沒有看錯）
+
+                【作文批改】
+                1. 語法錯誤修改：<del class="grammar">錯誤字</del> <ins class="grammar">正確字</ins>
+                2. 生詞優化：<ins class="vocab">更道地的字詞</ins>
+                3. 邏輯不通：<span class="logic" title="這裡填中文邏輯建議">原句</span> ➔ <ins class="logic-fix">修改後的句子</ins>
+                
+                【課後鞏固：Fill in the Blanks】
+                根據剛剛的錯誤，自動產生 2 題基礎的 special finites (特殊定詞/助動詞) 或基礎時態填空題。
+                格式如下：
+                1. 題目英文句子 _____ 繼續句子. (Answer: 正確答案)
+            `;
+
+            try {
+                // 更換為 SiliconFlow 的伺服器網址
+                const response = await fetch('https://api.siliconflow.cn/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + apiKey
+                    },
+                    body: JSON.stringify({
+                        // 更換為強大的 Qwen2 視覺模型
+                        model: 'Qwen/Qwen2-VL-72B-Instruct', 
+                        messages: [
+                            { role: 'system', content: systemPrompt },
+                            { 
+                                role: 'user', 
+                                content: [
+                                    { type: "text", text: "請辨識這張手寫作文並進行批改出題。" },
+                                    { type: "image_url", image_url: { url: base64ImageString } } 
+                                ]
+                            }
+                        ],
+                        temperature: 0.2 
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.error) {
+                    aiFeedbackText.innerHTML = "❌ 發生錯誤：" + data.error.message;
+                } else {
+                    const aiResult = data.choices[0].message.content;
+                    aiFeedbackText.innerHTML = aiResult;
+                }
+            } catch (error) {
+                aiFeedbackText.innerHTML = "❌ 網路連線錯誤，請確認 API Key 是否正確。";
+            }
+        });
+    </script>
+
+</body>
+</html>
